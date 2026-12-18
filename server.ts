@@ -151,9 +151,9 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/optimize', async (_req, res) => {
+  app.post('/api/ai/optimize', async (req, res) => {
     try {
-      const state = loadFacilityState();
+      const state = req.body?.state ?? loadFacilityState();
       const plan = await generateOptimizationPlan(state);
       res.json(plan);
     } catch (err) {
@@ -170,7 +170,7 @@ async function startServer() {
         res.status(400).json({ error: 'Question is required' });
         return;
       }
-      const state = loadFacilityState();
+      const state = req.body?.state ?? loadFacilityState();
       const answer = await askParkingAdvisor(question, state);
       res.json({ answer });
     } catch (err) {

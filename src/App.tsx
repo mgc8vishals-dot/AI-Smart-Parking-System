@@ -16,6 +16,18 @@ import { LiveFloorView } from './components/LiveFloorView';
 import { VisionMonitorView } from './components/VisionMonitorView';
 import { AiAdvisorView } from './components/AiAdvisorView';
 import { OperationsLogView } from './components/OperationsLogView';
+import {
+  checkInVehicle,
+  checkOutVehicle,
+  createAlertApi,
+  loadFacility,
+  requestOptimizationPlan,
+  resetFacilityApi,
+  resolveAlertApi,
+  simulateGateApi,
+  updateBayStatusApi,
+  updateZonePolicyApi,
+} from './services/parkingApi';
 
 type ActiveTab = 'floor' | 'vision' | 'advisor' | 'operations';
 
@@ -48,10 +60,8 @@ export default function App() {
 
   const fetchFacilityState = useCallback(async () => {
     try {
-      const res = await fetch('/api/parking/state');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load facility state');
-      setState(data as ParkingFacilityState);
+      const data = await loadFacility();
+      setState(data);
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Unable to connect to facility server');
@@ -68,16 +78,11 @@ export default function App() {
     bayId: string,
     payload: { licensePlate: string; vehicleType: VehicleType; expectedHours: number }
   ) => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/parking/bays/${bayId}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Check-in failed');
-      setState(data);
+      const next = await checkInVehicle(state, bayId, payload);
+      setState(next);
       showNotice(`Checked in ${payload.licensePlate} to ${bayId.toUpperCase()}`);
     } finally {
       setBusyAction(false);
@@ -85,15 +90,12 @@ export default function App() {
   };
 
   const handleCheckOut = async (bayId: string) => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/parking/bays/${bayId}/checkout`, {
-        method: 'POST',
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Check-out failed');
-      setState(data.state);
-      showNotice(`Bay ${bayId.toUpperCase()} cleared · Collected $${Number(data.receiptFee).toFixed(2)}`);
+      const result = await checkOutVehicle(state, bayId);
+      setState(result.state);
+      showNotice(`Bay ${bayId.toUpperCase()} cleared · Collected $${Number(result.receiptFee).toFixed(2)}`);
     } finally {
       setBusyAction(false);
     }
@@ -104,16 +106,11 @@ export default function App() {
     status: 'available' | 'reserved' | 'maintenance',
     reservedPlate?: string
   ) => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/parking/bays/${bayId}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, reservedPlate }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Status update failed');
-      setState(data);
+      const next = await updateBayStatusApi(state, bayId, status, reservedPlate);
+      setState(next);
       showNotice(`Updated ${bayId.toUpperCase()} to ${status}`);
     } finally {
       setBusyAction(false);
@@ -121,14 +118,11 @@ export default function App() {
   };
 
   const handleResolveAlert = async (alertId: string) => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/parking/alerts/${alertId}/resolve`, {
-        method: 'POST',
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to resolve alert');
-      setState(data);
+      const next = await resolveAlertApi(state, alertId);
+      setState(next);
       showNotice('Alert marked resolved');
     } finally {
       setBusyAction(false);
@@ -141,29 +135,19 @@ export default function App() {
     detail: string;
     zoneId: string;
   }) => {
-    const res = await fetch('/api/parking/alerts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to log alert');
-    setState(data);
+    if (!state) return;
+    const next = await createAlertApi(state, payload);
+    setState(next);
     showNotice('Vision AI anomaly logged to facility alerts');
   };
 
   const handleSimulateGate = async (type: 'arrival' | 'departure') => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch('/api/parking/simulate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gate simulation failed');
-      setState(data.state);
-      showNotice(data.message);
+      const result = await simulateGateApi(state, type);
+      setState(result.state);
+      showNotice(result.message);
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Simulation failed');
     } finally {
@@ -175,16 +159,11 @@ export default function App() {
     zoneId: string,
     updates: { hourlyRate?: number; graceMinutes?: number; maxDwellHours?: number }
   ) => {
+    if (!state) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/parking/zones/${zoneId}/rate`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Tariff update failed');
-      setState(data);
+      const next = await updateZonePolicyApi(state, zoneId, updates);
+      setState(next);
       showNotice('Zone tariff policy updated');
     } finally {
       setBusyAction(false);
@@ -192,13 +171,12 @@ export default function App() {
   };
 
   const handleGenerateOptimizationPlan = async () => {
+    if (!state) return;
     setPlanLoading(true);
     setPlanError(null);
     try {
-      const res = await fetch('/api/ai/optimize', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Optimization AI failed');
-      setOptimizationPlan(data as OptimizationPlan);
+      const plan = await requestOptimizationPlan(state);
+      setOptimizationPlan(plan);
     } catch (err) {
       setPlanError(err instanceof Error ? err.message : 'Optimization AI failed');
     } finally {
@@ -216,10 +194,8 @@ export default function App() {
   const handleResetDemo = async () => {
     setBusyAction(true);
     try {
-      const res = await fetch('/api/parking/reset', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Reset failed');
-      setState(data);
+      const next = await resetFacilityApi();
+      setState(next);
       setOptimizationPlan(null);
       showNotice('Facility state restored to baseline');
     } finally {

@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { VisionInspectionResult } from '../shared/types';
+import { inspectVisionFeedApi } from '../services/parkingApi';
 
 interface CameraPreset {
   id: string;
@@ -106,21 +107,30 @@ export const VisionMonitorView: React.FC<VisionMonitorViewProps> = ({
     setError(null);
     setLoggedAnomalies(new Set());
     try {
-      const response = await fetch('/api/ai/vision-inspect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cameraName: activeCameraTitle,
-          imageBase64: uploadedBase64 ?? undefined,
-          mimeType: uploadedBase64 ? uploadedMime : undefined,
-          localImagePath: uploadedBase64 ? undefined : selectedPreset.imagePath,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Vision AI inspection failed');
+      let imageBase64 = uploadedBase64;
+      let mimeType = uploadedMime;
+
+      if (!imageBase64) {
+        const imgRes = await fetch(selectedPreset.imagePath);
+        if (!imgRes.ok) {
+          throw new Error('Could not read camera feed image for analysis');
+        }
+        const blob = await imgRes.blob();
+        mimeType = blob.type || 'image/jpeg';
+        imageBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to encode camera image'));
+          reader.readAsDataURL(blob);
+        });
       }
-      setResult(data as VisionInspectionResult);
+
+      const data = await inspectVisionFeedApi({
+        cameraName: activeCameraTitle,
+        imageBase64,
+        mimeType,
+      });
+      setResult(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Vision AI inspection failed');
     } finally {

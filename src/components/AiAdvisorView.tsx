@@ -14,6 +14,7 @@ import type {
   OptimizationRecommendation,
   ParkingFacilityState,
 } from '../shared/types';
+import { askAdvisorApi } from '../services/parkingApi';
 
 interface AiAdvisorViewProps {
   state: ParkingFacilityState;
@@ -65,16 +66,8 @@ export const AiAdvisorView: React.FC<AiAdvisorViewProps> = ({
     setAsking(true);
     setAskError(null);
     try {
-      const response = await fetch('/api/ai/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: trimmed }),
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Advisor query failed');
-      }
-      setQaHistory((prev) => [{ q: trimmed, a: data.answer }, ...prev]);
+      const answer = await askAdvisorApi(trimmed, state);
+      setQaHistory((prev) => [{ q: trimmed, a: answer }, ...prev]);
       setQuestion('');
     } catch (err) {
       setAskError(err instanceof Error ? err.message : 'Advisor query failed');
